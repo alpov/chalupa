@@ -3,14 +3,15 @@
     $base64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._";
     $time_corr = 21; // number of additional seconds in each measurement
     $now = time();
-    $db = new PDO('sqlite:'.__DIR__.'/chalupa2.db') or die("cannot open database");
+    $config = json_decode(file_get_contents(__DIR__.'/../../tinyha/srv/config.json'), true)['chalupa'];
+    $db = new PDO('sqlite:'.$config['db']) or die("cannot open database");
     //$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_WARNING);
     //ini_set('display_errors', 1);
     //ini_set('display_startup_errors', 1);
     //error_reporting(E_ALL);
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $f = fopen('log.txt', 'a+');
+        $f = fopen($config['log'], 'a+');
         fwrite($f, date("d.m.Y H:i:s") . " " . $ip . " => " . htmlspecialchars(file_get_contents("php://input")) . "\n");
 
         $stmt = $db->prepare("INSERT INTO stats (ip, cnt, cnt_pwron, cnt_lowbatt, cnt_itplus, signalq, cnt_gsm) VALUES (:ip, :cnt, :cnt_pwron, :cnt_lowbatt, :cnt_itplus, :signalq, :cnt_gsm)");
@@ -108,6 +109,10 @@
             }
         }
 
+        // soubezne do VictoriaMetrics (krok 3): tato davka podle casu mereni + statistika uploadu
+        require_once(__DIR__ . '/vm_chalupa.php');
+        vm_write(chalupa_vm_lines($db, min(array_merge($dt, array($now))) - 1), 2);
+
         $query = $db->query("SELECT kind, id, mcfg_typ_entries, mcfg_interval, mcfg_itplus_time, mcfg_volt_min, ".
             "out1_volt_min, out2_volt_min, out3_volt_min, out1_itp_in, out1_itp_out, out1_dp_enable, out1_dp_in_offset, ".
             "out1_t_in_max, out1_t_out_min, out1_h_out_max FROM config WHERE done == 0 ORDER BY dt DESC LIMIT 1");
@@ -150,7 +155,7 @@
 ?>
 <html><body>
 <h1>Zobrazeni GET/POST pozadavku</h1>
-<pre><?php echo implode(PHP_EOL, array_slice(array_reverse(explode(PHP_EOL, file_get_contents('log.txt'))), 0, 11)); ?></pre>
+<pre><?php echo implode(PHP_EOL, array_slice(array_reverse(explode(PHP_EOL, file_get_contents($config['log']))), 0, 11)); ?></pre>
 <h1>Dump databaze</h1>
 <pre>
 <?php
@@ -159,7 +164,7 @@
     echo "timestamp\t\tid\tdt\t\tip\t\tcnt\tpwron\tlowbatt\titplus\tsq\tgsm\n";
     echo "---------\t\t--\t--\t\t--\t\t---\t-----\t-------\t------\t--\t---\n";
     while ($row != false) {
-        echo implode(array_values($row), "\t") . "\n";
+        echo implode("\t", array_values($row)) . "\n";
         $row = $query->fetch(PDO::FETCH_ASSOC);
     }
     echo "\n";
@@ -169,7 +174,7 @@
     echo "timestamp\t\tid\tdt\t\tkind\tdone\tss\tsi\tst\tsv\to1v\to2v\to3v\to1si\to1so\to1de\to1do\to1ti\to1to\to1ho\n";
     echo "---------\t\t--\t--\t\t----\t----\t--\t--\t--\t--\t---\t---\t---\t----\t----\t----\t----\t----\t----\t----\n";
     while ($row != false) {
-        echo implode(array_values($row), "\t") . "\n";
+        echo implode("\t", array_values($row)) . "\n";
         $row = $query->fetch(PDO::FETCH_ASSOC);
     }
     echo "\n";
@@ -179,7 +184,7 @@
     echo "timestamp\t\tid\tdt\t\titp\ttemp\thygro\tlowbatt\n";
     echo "---------\t\t--\t--\t\t---\t----\t-----\t-------\n";
     while ($row != false) {
-        echo implode(array_values($row), "\t") . "\n";
+        echo implode("\t", array_values($row)) . "\n";
         $row = $query->fetch(PDO::FETCH_ASSOC);
     }
     echo "\n";
@@ -189,7 +194,7 @@
     echo "timestamp\t\tid\tdt\t\tidx\tcnt_rx\ttint\ttext\tvbatt\toutputs\tdelta_ts\n";
     echo "---------\t\t--\t--\t\t---\t------\t----\t----\t-----\t-------\t--------\n";
     while ($row != false) {
-        echo implode(array_values($row), "\t") . "\n";
+        echo implode("\t", array_values($row)) . "\n";
         $row = $query->fetch(PDO::FETCH_ASSOC);
     }
     echo "\n";
